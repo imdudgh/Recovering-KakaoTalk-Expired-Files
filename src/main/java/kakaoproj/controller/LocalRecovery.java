@@ -38,6 +38,7 @@ class LocalRecovery {
         int recovered;
         int skippedEmpty;
         int failed;
+        String timing;
     }
 
     static class SourceFile {
@@ -60,16 +61,24 @@ class LocalRecovery {
     }
 
     static Result recover(Path from, Path to) throws IOException, InterruptedException {
+        long begin = System.nanoTime();
+        StepTimes times = new StepTimes();
         Path source = from.toRealPath();
         Path destination = to.toRealPath();
         Result result = new Result();
         List<SourceFile> files = listFiles(source, destination, result);
+        times.add(StepTimes.Step.LIST, begin);
 
         ExecutorService pool = Executors.newFixedThreadPool(THREADS);
         try {
             List<Callable<String>> detections = new ArrayList<>();
             for (SourceFile file : files) {
-                detections.add(() -> FileHandler.getExtension(file.path));
+                detections.add(() -> {
+                    long start = System.nanoTime();
+                    String extension = FileHandler.getExtension(file.path);
+                    times.add(StepTimes.Step.DETECT, start);
+                    return extension;
+                });
             }
             List<Future<String>> extensions = pool.invokeAll(detections);
 
@@ -88,13 +97,15 @@ class LocalRecovery {
                 }
             }
 
+            long planStart = System.nanoTime();
             List<String> outputPaths = planOutputPaths(recoverable);
+            times.add(StepTimes.Step.PLAN, planStart);
             List<Callable<Void>> copies = new ArrayList<>();
             for (int i = 0; i < recoverable.size(); i++) {
                 SourceFile file = recoverable.get(i);
                 Path target = destination.resolve(outputPaths.get(i));
                 copies.add(() -> {
-                    FileHandler.writeRecovered(file.path, target, file.extension, file.modified);
+                    FileHandler.writeRecovered(file.path, target, file.extension, file.modified, times);
                     return null;
                 });
             }
@@ -110,6 +121,7 @@ class LocalRecovery {
         } finally {
             pool.shutdownNow();
         }
+        result.timing = times.summary(THREADS, System.nanoTime() - begin);
         return result;
     }
 

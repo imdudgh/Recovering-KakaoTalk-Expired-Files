@@ -11,7 +11,6 @@ import org.apache.commons.imaging.formats.tiff.write.TiffOutputSet;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.time.ZoneId;
@@ -24,9 +23,10 @@ class ExifDate {
     /**
      * Returns the JPEG's bytes with "date taken" set, without re-encoding the image. Returns null when the
      * file should be copied unchanged: it already has a date, or its metadata can't be edited safely.
+     *
+     * @param jpeg the file that original was read from, named in error messages
      */
-    static byte[] addDateTaken(Path jpeg, FileTime date) throws IOException {
-        byte[] original = Files.readAllBytes(jpeg);
+    static byte[] addDateTaken(byte[] original, Path jpeg, FileTime date) {
         try {
             ImageMetadata metadata = Imaging.getMetadata(original);
             TiffImageMetadata exif = metadata instanceof JpegImageMetadata

@@ -114,6 +114,7 @@ public class KakaoProjViewController {
 				System.out.println("Recovered " + result.recovered
 						+ ", skipped (empty) " + result.skippedEmpty
 						+ ", failed " + result.failed);
+				System.out.print(result.timing);
 			} catch (Exception e) {
 				e.printStackTrace();
 			} finally {

@@ -34,7 +34,7 @@ class FileHandler {
 
         FileTime folderDate = originalDate != null ? originalDate : Files.getLastModifiedTime(source);
         Path target = Path.of(toSrc, dateFolder(folderDate), source.getFileName() + "." + extension);
-        writeRecovered(source, target, extension, originalDate);
+        writeRecovered(source, target, extension, originalDate, new StepTimes());
     }
 
     static String dateFolder(FileTime date) {
@@ -42,23 +42,31 @@ class FileHandler {
     }
 
     /** Copies source to target and applies originalDate, unless it is null. */
-    static void writeRecovered(Path source, Path target, String extension, FileTime originalDate) throws IOException {
+    static void writeRecovered(Path source, Path target, String extension, FileTime originalDate, StepTimes times)
+            throws IOException {
         Files.createDirectories(target.getParent());
 
+        long start = System.nanoTime();
         byte[] withDateTaken = null;
         if (originalDate != null && extension.equals("jpeg")) {
-            withDateTaken = ExifDate.addDateTaken(source, originalDate);
+            byte[] original = Files.readAllBytes(source);
+            start = times.add(StepTimes.Step.READ_JPEG, start);
+            withDateTaken = ExifDate.addDateTaken(original, source, originalDate);
+            start = times.add(StepTimes.Step.EXIF, start);
         }
         if (withDateTaken != null) {
             Files.write(target, withDateTaken);
+            start = times.add(StepTimes.Step.WRITE_JPEG, start);
         } else {
             Files.copy(source, target, StandardCopyOption.REPLACE_EXISTING);
+            start = times.add(StepTimes.Step.COPY, start);
         }
 
         // Must stay last: writing the content resets the modified time.
         if (originalDate != null) {
             Files.getFileAttributeView(target, BasicFileAttributeView.class)
                     .setTimes(originalDate, null, originalDate);
+            times.add(StepTimes.Step.TIMESTAMP, start);
         }
     }
 
