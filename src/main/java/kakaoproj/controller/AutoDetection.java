@@ -8,8 +8,10 @@ import java.io.IOException;
 import java.lang.reflect.Field;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 
@@ -126,9 +128,8 @@ public class AutoDetection {
                 try {
                     copy.copyFromPortableDeviceToHost(pdo.getID(), tmpSrc.toString(), device);
 
-                    String modified = pdo.getDateModified().toString();
                     File tmpFile = new File(tmpSrc.toString() + "/" + pdo.getName());
-                    FileHandler.fileTransform(tmpFile, toSrc.toString());
+                    FileHandler.fileTransform(tmpFile.toPath(), toSrc.toString(), deviceDate(pdo));
                     tmpFile.delete();
                 } catch (COMException e) {
                     e.printStackTrace();
@@ -137,6 +138,12 @@ public class AutoDetection {
                 }
             }
         }
+    }
+
+    /** Returns null when the device reports no usable date, so that a wrong one is never written. */
+    private static FileTime deviceDate(PortableDeviceObject pdo) {
+        Date modified = pdo.getDateModified();
+        return modified != null && modified.getTime() > 0 ? FileTime.fromMillis(modified.getTime()) : null;
     }
 
     private PortableDeviceToHostImpl32 copy = new PortableDeviceToHostImpl32();

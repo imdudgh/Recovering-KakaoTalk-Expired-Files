@@ -1,98 +1,76 @@
 package kakaoproj.controller;
 
+import org.apache.tika.config.TikaConfig;
+import org.apache.tika.detect.Detector;
+import org.apache.tika.io.TikaInputStream;
 import org.apache.tika.metadata.Metadata;
-import org.apache.tika.parser.AutoDetectParser;
-import org.apache.tika.parser.ParseContext;
-import org.apache.tika.parser.Parser;
-import org.apache.tika.sax.BodyContentHandler;
-import org.xml.sax.ContentHandler;
 
-import java.io.File;
-import java.io.FileInputStream;
-import java.io.FileOutputStream;
-import java.nio.channels.FileChannel;
-import java.text.SimpleDateFormat;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.attribute.BasicFileAttributeView;
+import java.nio.file.attribute.FileTime;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 
+/** Steps shared by the local-folder and USB modes. Safe to call from several threads. */
 class FileHandler {
-    static void exploreDir(String fromSrc, String toSrc) {
-        try {
-            File dir = new File(fromSrc);
-            File[] fileList = dir.listFiles();
+    private static final DateTimeFormatter FOLDER_FORMAT = DateTimeFormatter.ofPattern("yyyy.MM.dd");
+    private static final Detector DETECTOR = TikaConfig.getDefaultConfig().getDetector();
 
-            for (int i = 0; i < fileList.length; i++) {
-                File file = fileList[i];
-                if (file.isFile()) {
-                    FileHandler.fileTransform(file, toSrc);
-                } else if (file.isDirectory()) {
-                    exploreDir(file.getCanonicalPath().toString(), toSrc);
-                }
-            }
-        } catch (Exception e) {
-            e.printStackTrace();
+    /**
+     * Recovers one file copied over USB.
+     *
+     * @param originalDate the file's modified date on the device, or null if unknown. When it is null the
+     *                     date of the temporary copy picks the folder, but is never written as metadata.
+     */
+    static void fileTransform(Path source, String toSrc, FileTime originalDate) throws IOException {
+        String extension = getExtension(source);
+        if (extension.isEmpty()) {
+            return;
+        }
+
+        FileTime folderDate = originalDate != null ? originalDate : Files.getLastModifiedTime(source);
+        Path target = Path.of(toSrc, dateFolder(folderDate), source.getFileName() + "." + extension);
+        writeRecovered(source, target, extension, originalDate);
+    }
+
+    static String dateFolder(FileTime date) {
+        return FOLDER_FORMAT.format(date.toInstant().atZone(ZoneId.systemDefault()));
+    }
+
+    /** Copies source to target and applies originalDate, unless it is null. */
+    static void writeRecovered(Path source, Path target, String extension, FileTime originalDate) throws IOException {
+        Files.createDirectories(target.getParent());
+
+        byte[] withDateTaken = null;
+        if (originalDate != null && extension.equals("jpeg")) {
+            withDateTaken = ExifDate.addDateTaken(source, originalDate);
+        }
+        if (withDateTaken != null) {
+            Files.write(target, withDateTaken);
+        } else {
+            Files.copy(source, target, StandardCopyOption.REPLACE_EXISTING);
+        }
+
+        // Must stay last: writing the content resets the modified time.
+        if (originalDate != null) {
+            Files.getFileAttributeView(target, BasicFileAttributeView.class)
+                    .setTimes(originalDate, null, originalDate);
         }
     }
 
-    static void fileTransform(File file, String toSrc) throws Exception{
-        String extension = "";
-        FileInputStream inputStream = new FileInputStream(file.getCanonicalPath());
-        if( (extension = getExtension(file)) == ""){
-            return ;
-        }
-
-        SimpleDateFormat sf = new SimpleDateFormat("yyyy.MM.dd");
-        File folder = new File(toSrc +
-                "/" +
-                sf.format(file.lastModified()));
-
-        if(!folder.exists()) {
-            folder.mkdirs();
-        }
-
-        FileOutputStream outputStream = new FileOutputStream(toSrc +
-                "/" +
-                sf.format(file.lastModified()) +
-                "/" +
-                file.getName() +
-                "." +
-                getExtension(file));
-
-
-        FileChannel fcin = inputStream.getChannel();
-        FileChannel fcout = outputStream.getChannel();
-
-        long size = fcin.size();
-        fcin.transferTo(0, size, fcout);
-
-        fcin.close();
-        fcout.close();
-
-        outputStream.close();
-        inputStream.close();
-    }
-
-    static private String getExtension(File filename) throws Exception {
-        FileInputStream is = null;
-        try {
-            Metadata metadata = new Metadata();
-            is = new FileInputStream(filename);
-            ContentHandler contenthandler = new BodyContentHandler();
-            Parser parser = new AutoDetectParser();
-            ParseContext pc = new ParseContext();
-
-            metadata.set(Metadata.RESOURCE_NAME_KEY, filename.getName());
-            parser.parse(is, contenthandler, metadata, pc);
-
-            if( is != null )
-                is.close();
-
-            return metadata.get(Metadata.CONTENT_TYPE).split("/")[1];
-        } catch (Exception e){
-            e.printStackTrace();
-
-            if( is != null )
-                is.close();
-
+    /** Returns the extension for the file's signature, or "" for an empty file. */
+    static String getExtension(Path file) throws IOException {
+        if (Files.size(file) == 0) {
             return "";
+        }
+        Metadata metadata = new Metadata();
+        metadata.set(Metadata.RESOURCE_NAME_KEY, file.getFileName().toString());
+        try (InputStream is = TikaInputStream.get(file)) {
+            return DETECTOR.detect(is, metadata).getSubtype();
         }
     }
 }
