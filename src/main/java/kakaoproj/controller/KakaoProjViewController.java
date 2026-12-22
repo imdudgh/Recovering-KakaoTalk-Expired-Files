@@ -106,12 +106,20 @@ public class KakaoProjViewController {
 		disableEverything();
 
 		new Thread(() -> {
-			FileHandler.exploreDir(
-					fromManualSrcLabel.getText(),
-					toManualSrcLabel.getText()
-			);
-			enableEverything();
-
+			try {
+				LocalRecovery.Result result = LocalRecovery.recover(
+						Path.of(fromManualSrcLabel.getText()),
+						Path.of(toManualSrcLabel.getText())
+				);
+				System.out.println("Recovered " + result.recovered
+						+ ", skipped (empty) " + result.skippedEmpty
+						+ ", failed " + result.failed);
+				System.out.print(result.timing);
+			} catch (Exception e) {
+				e.printStackTrace();
+			} finally {
+				enableEverything();
+			}
 		}).start();
 	}
 
